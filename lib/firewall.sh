@@ -89,19 +89,64 @@ firewall_status() {
   printf '\n监听端口:\n'; ss -lntup 2>/dev/null || true
 }
 
+ufw_inactive_incoming_policy() {
+  awk '
+    /^[[:space:]]*DEFAULT_INPUT_POLICY[[:space:]]*=/ {
+      policy = $0
+      sub(/^[^=]*=[[:space:]]*/, "", policy)
+      sub(/[[:space:]]*#.*/, "", policy)
+      sub(/[[:space:]]+$/, "", policy)
+      if (policy ~ /^"[^"]*"$/ || policy ~ /^\047[^\047]*\047$/)
+        policy = substr(policy, 2, length(policy) - 2)
+      count++
+    }
+    END {
+      if (count != 1) exit 1
+      if (policy == "ACCEPT") print "allow"
+      else if (policy == "DROP") print "deny"
+      else if (policy == "REJECT") print "reject"
+      else exit 1
+    }
+  ' "$1"
+}
+
 firewall_open_all() {
-  local fw tcp_existed=0 udp_existed=0 prior_incoming prior_active state_file="$STATE_DIR/firewall-open-all.state"
+  local fw tcp_existed=0 udp_existed=0 prior_incoming prior_active ufw_status pending state_file="$STATE_DIR/firewall-open-all.state"
   risk_preview "开放全部端口" "允许全部 TCP/UDP 入站，可能暴露数据库和内部 API" "nftables 会完整备份；UFW/firewalld 可由菜单第 20 项撤销" || return 0
   if plan_only; then printf '[DRY-RUN] 不会更改防火墙默认策略。\n'; return 0; fi
   operation_lock_acquire firewall-all || return
   ensure_firewall || { operation_lock_release; return 1; }; fw="$FIREWALL_BACKEND"
   case "$fw" in
     ufw)
-      prior_incoming="$(ufw status verbose 2>/dev/null | sed -nE 's/^Default: ([a-z]+) \(incoming\).*/\1/p' | head -n1)"
+      if [ -e "$state_file" ]; then
+        operation_lock_release; die "已有开放全部端口的恢复记录，请先通过菜单第 20 项恢复"; return
+      fi
+      if ! ufw_status="$(LC_ALL=C LANGUAGE=C ufw status verbose)"; then
+        operation_lock_release; die "读取 UFW 状态失败"; return
+      fi
+      case "${ufw_status%%$'\n'*}" in
+        'Status: active')
+          prior_active=active
+          prior_incoming="$(sed -nE 's/^Default:[[:space:]]+([a-z]+)[[:space:]]+\(incoming\).*/\1/p' <<<"$ufw_status")"
+          ;;
+        'Status: inactive')
+          prior_active=inactive
+          prior_incoming="$(ufw_inactive_incoming_policy /etc/default/ufw)" || prior_incoming=
+          ;;
+        *) operation_lock_release; die "无法识别 UFW 启用状态"; return ;;
+      esac
       [[ "$prior_incoming" =~ ^(allow|deny|reject)$ ]] || { operation_lock_release; die "无法识别 UFW 原入站策略，拒绝开放全部端口"; return; }
-      prior_active="$(ufw status 2>/dev/null | awk 'NR==1{print $2}')"; [ "$prior_active" = active ] || prior_active=inactive
-      run ufw default allow incoming && run ufw --force enable || { operation_lock_release; return 1; }
-      printf 'backend=ufw\nprior_incoming=%s\nprior_active=%s\n' "$prior_incoming" "$prior_active" >"$state_file"
+      if ! pending="$(mktemp "${state_file}.XXXXXX")"; then
+        operation_lock_release; die "无法创建 UFW 恢复记录"; return
+      fi
+      if ! printf 'backend=ufw\nprior_incoming=%s\nprior_active=%s\n' "$prior_incoming" "$prior_active" >"$pending" ||
+         ! mv -- "$pending" "$state_file"; then
+        rm -f -- "$pending"
+        operation_lock_release; die "无法保存 UFW 恢复记录"; return
+      fi
+      if ! run ufw default allow incoming || { [ "$prior_active" = inactive ] && ! run ufw --force enable; }; then
+        operation_lock_release; die "修改 UFW 失败，已保留恢复记录，可通过菜单第 20 项恢复"; return
+      fi
       ;;
     firewalld)
       firewall-cmd --permanent --query-port=1-65535/tcp >/dev/null 2>&1 && tcp_existed=1 || true
