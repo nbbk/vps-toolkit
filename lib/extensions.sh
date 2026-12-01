@@ -54,6 +54,50 @@ external_fetch_id() {
   printf '%s' "$file"
 }
 
+https_assistant_launch() {
+  local installer version
+  if command -v https >/dev/null 2>&1; then
+    if plan_only; then printf '[DRY-RUN] 打开 HTTPS 反向代理助手菜单\n'; return 0; fi
+    https
+    return
+  fi
+
+  version="$(source_manifest_lookup https-assistant | cut -f3)"
+  [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { die "HTTPS 反向代理助手来源版本无效"; return; }
+  risk_preview "安装 HTTPS 反向代理助手 $version" \
+    "在 Debian/Ubuntu 上安装独立的 Caddy 网关与管理服务，需要可用的 80/443 端口" \
+    "安装后可通过 https uninstall 卸载" || return 0
+  if plan_only; then printf '[DRY-RUN] 安装 HTTPS 反向代理助手 %s\n' "$version"; return 0; fi
+  require_root || return
+  installer="$(external_fetch_id https-assistant)" || return
+  run bash "$installer" --repo nbbk/https-deploy-assistant --version "${version#v}" install || return
+  ok "安装完成，下次可从此菜单进入，或运行 https"
+}
+
+node_extension_install() {
+  local id="$1" label="$2" changes="$3" installer row url
+  risk_preview "安装${label}" "$changes" "安装选项与后续维护由上游脚本管理" || return 0
+  if plan_only; then printf '[DRY-RUN] 安装%s\n' "$label"; return 0; fi
+  require_root || return
+  [ -t 0 ] || { die "节点安装需要交互终端"; return; }
+  installer="$(external_fetch_id "$id")" || return
+  if [ "$id" = relay-node ]; then
+    row="$(source_manifest_lookup "$id")"
+    url="$(cut -f2 <<<"$row")"
+    REPO_RAW="${url%/panel-install.sh}" bash -s <"$installer"
+  else
+    bash -s <"$installer"
+  fi
+}
+
+relay_panel_install() {
+  node_extension_install relay-node "中转面板与管理面板" "安装面板服务，安装器会询问部署完整中转面板还是仅部署集中管理面板"
+}
+
+landing_node_install() {
+  node_extension_install landing-node "落地节点" "在落地服务器安装 Xray 或 sing-box，并按交互选择配置服务"
+}
+
 extensions_menu() {
   while true; do
     ui_header "扩展中心（第三方功能）"
@@ -62,6 +106,8 @@ extensions_menu() {
 3. LDNMP/建站与面板     4. 重装系统
 5. 查看第三方来源清单   6. 查看扩展状态
 7. 启用扩展             8. 禁用扩展
+9. HTTPS 反向代理助手
+10. 中转面板与管理面板  11. 安装落地节点
 0. 返回
 EOF
     local c id; read -r -p "请选择: " c
@@ -71,6 +117,8 @@ EOF
       5) source_manifest_show;; 6) extension_list;;
       7) extension_list; read -r -p "扩展 ID: " id; extension_set "$id" enabled;;
       8) extension_list; read -r -p "扩展 ID: " id; extension_set "$id" disabled;;
+      9) extension_launch https-assistant;;
+      10) extension_launch relay-node;; 11) extension_launch landing-node;;
       0) break;; *) warn "无效选择";;
     esac
     submenu_pause

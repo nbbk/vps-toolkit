@@ -3,3 +3,6 @@ oracle	甲骨文云工具合集	oracle_menu	high	enabled
 tests	测试脚本合集	testsuite_menu	medium	enabled
 web	LDNMP建站与面板	web_menu	high	enabled
 reinstall	重装系统	reinstall_menu	critical	enabled
+https-assistant	HTTPS 反向代理助手	https_assistant_launch	high	enabled
+relay-node	中转面板与管理面板	relay_panel_install	high	enabled
+landing-node	落地节点	landing_node_install	high	enabled
