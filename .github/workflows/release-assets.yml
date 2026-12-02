@@ -8,6 +8,10 @@ on:
         description: Existing release tag whose checksum should be signed
         required: true
         type: string
+      promote_candidate:
+        description: Verify a published candidate and promote it on success
+        default: false
+        type: boolean
 permissions:
   contents: write
 jobs:
@@ -61,11 +65,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ steps.release.outputs.tag }}" dist/* --clobber
       - name: Validate candidate upgrade and rollback before promotion
-        if: github.event_name == 'release' && github.event.release.prerelease
+        if: (github.event_name == 'release' && github.event.release.prerelease) || (github.event_name == 'workflow_dispatch' && inputs.promote_candidate)
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
+          [[ "$(gh release view "$RELEASE_TAG" --json isPrerelease --jq .isPrerelease)" == true ]]
           previous="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
           [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$previous" != "$RELEASE_TAG" ]]
           docker run --rm -e RELEASE_TAG -e "PREVIOUS_TAG=$previous" \

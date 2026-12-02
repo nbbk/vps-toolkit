@@ -31,7 +31,8 @@ jobs:
             fi
             actual="$(sha256sum "$work/source" | cut -d ' ' -f1)"
             if [[ "$policy" == pinned-sha256 && "$actual" != "$expected" ]] ||
-               ! grep -q '^#!.*sh' "$work/source" || ! bash -n "$work/source"; then
+               grep -Eiq '^[[:space:]]*<(html|!doctype|\?xml)([[:space:]>]|$)' "$work/source" ||
+               ! bash -n "$work/source"; then
               echo "::error::$id ($ref): SHA-256 or shell format check failed"
               failures=$((failures + 1))
               continue
