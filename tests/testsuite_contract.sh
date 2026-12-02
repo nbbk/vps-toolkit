@@ -71,7 +71,7 @@ echo 'testsuite-contract: PASS'
   ui_header() { :; }
   submenu_pause() { :; }
   testsuite_run() { printf 'dispatch'; printf ':<%s>' "$@"; printf '\n'; }
-  mapping='2:region 3:media 11:besttrace 12:mtr 13:superspeed 16:backtrace 18:netquality 19:tcpquality 21:yabs 22:gb5 31:bench 32:ecs 33:nodequality'
+  mapping='2:region 3:media 11:besttrace 12:mtr 16:backtrace 18:netquality 19:tcpquality 21:yabs 22:gb5 31:bench 32:ecs 33:nodequality'
   for item in $mapping; do
     IFS=: read -r choice name <<< "$item"
     expected="dispatch:<$name>:<test-$name>"
@@ -79,7 +79,7 @@ echo 'testsuite-contract: PASS'
     output="$(testsuite_menu <<< "$choice"$'\n0')"
     grep -Fxq "$expected" <<< "$output"
   done
-  for choice in 1 14; do
+  for choice in 1 13 14; do
     output="$(testsuite_menu <<< "$choice"$'\n0')"
     [[ "$output" == *无效选择* && "$output" != *dispatch* ]]
   done

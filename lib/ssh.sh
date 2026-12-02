@@ -48,6 +48,7 @@ change_ssh_port() {
   fi
   transaction_begin ssh-port || return; transaction_note "old=$old_ports new=$new"
   managed_backup_file ssh "$config" >/dev/null || { transaction_finish failed; return 1; }
+  network_rollback_arm "$VMT_TRANSACTION_ID" || { transaction_finish failed; return 1; }
   firewall_apply open "$new" tcp || return 1
   firewall_added="$FIREWALL_LAST_CHANGED"
   backup="$BACKUP_DIR/sshd_config.$(date +%Y%m%d-%H%M%S).bak"

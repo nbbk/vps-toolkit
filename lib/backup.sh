@@ -160,7 +160,7 @@ transaction_history() {
 }
 
 transaction_undo() {
-  local id="${1:-latest}" file candidate backup meta source swap_state swap_size swap_active
+  local id="${1:-latest}" mode="${2:-manual}" file candidate backup meta source swap_state swap_size swap_active status
   if [ "$id" = latest ]; then
     file=""
     if [ -s "$STATE_DIR/transaction-order" ]; then
@@ -175,10 +175,24 @@ transaction_undo() {
     fi
   else valid_record_id "$id" || { die "事务 ID 格式无效"; return; }; file="$STATE_DIR/transactions/$id"; fi
   [ -f "$file" ] || { die "没有找到事务：$id"; return; }; id="$(sed -n 's/^id=//p' "$file")"
-  [ "$(sed -n 's/^final_status=//p' "$file" | tail -n1)" = success ] || { die "只有成功完成且未撤销的事务可以撤销"; return; }
-  risk_preview "撤销事务" "恢复事务 $id 的全部配置备份" "撤销前仍会保留当前配置备份" || return 0
+  if [ "$mode" = manual ]; then
+    [ "$(sed -n 's/^final_status=//p' "$file" | tail -n1)" = success ] || { die "只有成功完成且未撤销的事务可以撤销"; return; }
+    risk_preview "撤销事务" "恢复事务 $id 的全部配置备份" "撤销前仍会保留当前配置备份" || return 0
+  fi
   if plan_only; then printf '[DRY-RUN] 将按相反顺序恢复事务 %s。\n' "$id"; return 0; fi
   operation_lock_acquire undo || return
+  status="$(sed -n 's/^final_status=//p' "$file" | tail -n1)"
+  if [ "$mode" = expired ]; then
+    case "$status" in
+      ''|success|failed) ;;
+      *) operation_lock_release; return 0 ;;
+    esac
+    if [ "$(sed -n 's/^network_rollback=//p' "$file" | tail -n1)" != armed ]; then
+      operation_lock_release; return 0
+    fi
+  elif [ "$status" != success ]; then
+    operation_lock_release; die "事务已由其他操作处理"; return
+  fi
   while IFS= read -r backup; do
     [ -n "$backup" ] || continue
     valid_record_id "$backup" || { operation_lock_release; die "事务包含非法备份 ID"; return; }

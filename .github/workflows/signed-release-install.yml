@@ -65,4 +65,10 @@ jobs:
           VMT_ASSUME_YES=1 VMT_NO_LAUNCH=1 bash /opt/vps-toolkit/update.sh;
           final="$(vps-tool version)";
           test "$final" = "$after";
+          test "$(nb version)" = "$after";
+          for id in https-assistant relay-node landing-node; do
+            grep -q "^$id[[:space:]]" /opt/vps-toolkit/config/extensions.tsv;
+          done;
+          VMT_ASSUME_YES=1 VMT_NO_LAUNCH=1 nb update rollback;
+          test "$(nb version)" = "$before";
           printf "signed upgrade: PASS (%s -> %s)\n" "$before" "$after"'

@@ -67,7 +67,7 @@ basics_valid_package docker-compose-plugin; if basics_valid_package 'curl | sh';
   output="$(testsuite_menu <<<'1
 0')"
   [[ "$output" == *invalid:* && "$output" != *test-call:* && "$output" != *ChatGPT* ]] || exit 1
-  test_actions='2:region:test-region 3:media:test-media 11:besttrace:test-besttrace 12:mtr:test-mtr 13:superspeed:test-superspeed 16:backtrace:test-backtrace 18:netquality:test-netquality 19:tcpquality:test-tcpquality 21:yabs:test-yabs 22:gb5:test-gb5 31:bench:test-bench 32:ecs:test-ecs 33:nodequality:test-nodequality'
+  test_actions='2:region:test-region 3:media:test-media 11:besttrace:test-besttrace 12:mtr:test-mtr 16:backtrace:test-backtrace 18:netquality:test-netquality 19:tcpquality:test-tcpquality 21:yabs:test-yabs 22:gb5:test-gb5 31:bench:test-bench 32:ecs:test-ecs 33:nodequality:test-nodequality'
   for entry in $test_actions; do
     IFS=: read -r selection action source_id <<<"$entry"
     expected="test-call:$action $source_id"
@@ -94,7 +94,7 @@ basics_valid_package docker-compose-plugin; if basics_valid_package 'curl | sh';
 # Every literal third-party ID used by a caller must resolve, and no registry
 # row may be orphaned. Dynamic panel assignments are included explicitly.
 used_sources="$(
-  grep -hEo 'external_fetch_id [a-z][a-z0-9-]*|testsuite_run [a-z0-9]+ [a-z][a-z0-9-]*|source_id=[a-z][a-z0-9-]*' "$ROOT"/lib/*.sh |
+  grep -hEo '(external_fetch_id|node_extension_install) [a-z][a-z0-9-]*|testsuite_run [a-z0-9]+ [a-z][a-z0-9-]*|source_id=[a-z][a-z0-9-]*' "$ROOT"/lib/*.sh |
     sed -E 's/.*[ =]//' | sort -u
 )"
 registered_sources="$(awk -F '\t' '!/^#/ && NF {print $1}' "$SOURCE_MANIFEST" | sort -u)"

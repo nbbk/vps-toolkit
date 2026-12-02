@@ -60,3 +60,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ steps.release.outputs.tag }}" dist/* --clobber
+      - name: Validate candidate upgrade and rollback before promotion
+        if: github.event_name == 'release' && github.event.release.prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          previous="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$previous" != "$RELEASE_TAG" ]]
+          docker run --rm -e RELEASE_TAG -e "PREVIOUS_TAG=$previous" \
+            -v "$PWD:/src:ro" debian:12 bash /src/tests/release_candidate.sh
+          gh release edit "$RELEASE_TAG" --prerelease=false --latest

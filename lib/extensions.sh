@@ -54,6 +54,19 @@ external_fetch_id() {
   printf '%s' "$file"
 }
 
+extension_install_preflight() {
+  local os="${OS_PRETTY:-未知系统}" listeners
+  printf '当前系统：%s｜架构：%s\n' "$os" "$(uname -m)"
+  if ! command -v ss >/dev/null || ! listeners="$(ss -H -lntp '( sport = :80 or sport = :443 )')"; then
+    warn "无法读取 TCP 80/443 的监听状态"
+  elif [ -n "$listeners" ]; then
+    warn "以下服务正在使用 TCP 80/443，请结合安装模式检查端口冲突："
+    printf '%s\n' "$listeners"
+  else
+    printf '未发现 TCP 80/443 监听。\n'
+  fi
+}
+
 https_assistant_launch() {
   local installer version
   if command -v https >/dev/null 2>&1; then
@@ -64,6 +77,11 @@ https_assistant_launch() {
 
   version="$(source_manifest_lookup https-assistant | cut -f3)"
   [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { die "HTTPS 反向代理助手来源版本无效"; return; }
+  extension_install_preflight
+  case "${OS_ID:-}" in
+    debian|ubuntu) ;;
+    *) die "HTTPS 反向代理助手的一键安装支持 Debian 和 Ubuntu"; return ;;
+  esac
   risk_preview "安装 HTTPS 反向代理助手 $version" \
     "在 Debian/Ubuntu 上安装独立的 Caddy 网关与管理服务，需要可用的 80/443 端口" \
     "安装后可通过 https uninstall 卸载" || return 0
@@ -76,6 +94,7 @@ https_assistant_launch() {
 
 node_extension_install() {
   local id="$1" label="$2" changes="$3" installer row url
+  extension_install_preflight
   risk_preview "安装${label}" "$changes" "安装选项与后续维护由上游脚本管理" || return 0
   if plan_only; then printf '[DRY-RUN] 安装%s\n' "$label"; return 0; fi
   require_root || return

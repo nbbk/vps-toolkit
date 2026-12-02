@@ -10,6 +10,7 @@ cli_usage() {
   report [路径]                生成诊断报告
   firewall status|open|close|open-all|restore-all  防火墙操作
   ssh status|port <端口>       SSH 状态或修改端口
+  confirm-network <事务ID>    验证 SSH 后保留网络变更
   swap set <MB>|remove         设置或删除 Swap
   bbr status|enable|disable    BBR 管理（enable = BBR + fq）
   bbr profile <组合>           bbr-fq|bbr-fq_codel|cubic-fq|cubic-fq_codel
@@ -53,6 +54,8 @@ cli_dispatch() {
     docker) if [ "${1:-}" = status ]; then docker_info_summary; else cli_usage; return 2; fi;;
     backup) case "${1:-}" in list) managed_backup_list;; diff) [ -n "${2:-}" ] || return 2; managed_backup_diff "$2";; restore) [ -n "${2:-}" ] || return 2; managed_backup_restore "$2";; export) managed_backup_export "${2:-}";; import) [ -n "${2:-}" ] || return 2; managed_backup_import "$2";; *) cli_usage; return 2;; esac;;
     history) transaction_history;; undo) transaction_undo "${1:-latest}";;
+    confirm-network) network_rollback_confirm "${1:-}";;
+    rollback-expired) [[ "${1:-}" =~ ^[0-9]{8}-[0-9]{6}-[0-9]+-[0-9]+$ ]] && transaction_undo "$1" expired;;
     baseline) case "${1:-}" in create) baseline_create;; check) baseline_check;; *) cli_usage; return 2;; esac;;
     extension) case "${1:-}" in list) extension_list;; enable|disable) [ -n "${2:-}" ] || return 2; extension_set "$2" "${1}d";; *) cli_usage; return 2;; esac;;
     update) if [ "${1:-stable}" = rollback ]; then exec bash "$VMT_BASE_DIR/update.sh" --rollback; else VMT_UPDATE_CHANNEL="${1:-stable}" exec bash "$VMT_BASE_DIR/update.sh"; fi;;

@@ -7,7 +7,7 @@ testsuite_menu() {
 测试脚本合集
 --------------------------------------------------------
 IP及解锁：2 Region  3 yeahwu
-网络线路：11 多目标路由(NextTrace) 12 MTR 13 SuperSpeed
+网络线路：11 多目标路由(NextTrace) 12 MTR
            16 BackTrace 18 NetQuality 19 TCPQuality
 硬件性能：21 YABS 22 Geekbench5
 综合测试：31 Bench 32 ECS融合怪 33 NB NodeQuality
@@ -18,7 +18,7 @@ EOF
   local c; read -r -p "请选择: " c
   case "$c" in
     2) testsuite_run region test-region;; 3) testsuite_run media test-media;;
-    11) testsuite_run besttrace test-besttrace;; 12) testsuite_run mtr test-mtr;; 13) testsuite_run superspeed test-superspeed;;
+    11) testsuite_run besttrace test-besttrace;; 12) testsuite_run mtr test-mtr;;
     16) testsuite_run backtrace test-backtrace;; 18) testsuite_run netquality test-netquality;;
     19) testsuite_run tcpquality test-tcpquality;; 21) testsuite_run yabs test-yabs -i -5;; 22) testsuite_run gb5 test-gb5;;
     31) testsuite_run bench test-bench;; 32) testsuite_run ecs test-ecs;; 33) testsuite_run nodequality test-nodequality;; 0) break;; *) warn "无效选择";;

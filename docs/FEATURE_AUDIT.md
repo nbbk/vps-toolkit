@@ -1,5 +1,7 @@
 # 功能审计（2026-10-26）
 
+2026-12-03 复核移除测试菜单原 13 号 SuperSpeed。上游入口仍可获取，但客户端安装依赖单一旧镜像，并关闭 TLS 证书校验、没有二进制摘要校验，下载与解压失败也不会可靠终止。镜像此前的超时仅作为补充证据。保留原菜单编号及现有 Bench、YABS 和 NB NodeQuality 入口。 [SuperSpeed 上游脚本](https://raw.githubusercontent.com/uxh/superspeed/master/superspeed.sh)
+
 > 后续变更：菜单 33 已改接 NB NodeQuality 固定入口，见 [集成说明](NODEQUALITY_INTEGRATION.md)。下文 NodeQuality 的原站上传、退出码和架构问题是当时上游版本的历史审计，不是新版功能声明。
 
 基线：`main` 提交 `9fc6ca21327282b6e77e8fb907873c2338895dde`。检查范围包括菜单、函数调用、第三方来源登记表及现有测试。没有运行第三方安装器、真实服务安装、SSH/防火墙变更或重装操作。下载只用于读取内容与计算摘要，不代表已验证第三方功能端到端正常。

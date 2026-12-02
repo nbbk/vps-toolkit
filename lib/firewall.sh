@@ -59,6 +59,10 @@ firewall_apply() {
   if [ "${VMT_UNDOING:-0}" != 1 ]; then
     if [ -z "${VMT_TRANSACTION_ID:-}" ]; then transaction_begin firewall || return; own_transaction=1; fi
     [ "$action" = open ] && transaction_note "firewall_undo=close|$spec|$proto" || transaction_note "firewall_undo=open|$spec|$proto"
+    if [ "$own_transaction" = 1 ] && [ "$action" = close ] &&
+       ! network_rollback_arm "$VMT_TRANSACTION_ID"; then
+      transaction_finish failed; return 1
+    fi
   fi
   case "$fw:$action" in
     ufw:open) run ufw allow "$spec/$proto" || { transaction_finish failed; return 1; } ;;

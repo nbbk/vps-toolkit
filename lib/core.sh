@@ -53,6 +53,39 @@ transaction_note() {
   fi
   return 0
 }
+network_rollback_arm() {
+  local id="$1" unit="vps-toolkit-rollback-$1"
+  if [ ! -d /run/systemd/system ] || ! command -v systemd-run >/dev/null; then
+    warn "当前系统无法创建定时回滚，请保留控制台访问"
+    return 0
+  fi
+  printf 'network_rollback=armed\n' >>"$STATE_DIR/transactions/$id" || return 1
+  if ! systemd-run --quiet --unit="$unit" --on-active=5min /usr/bin/env \
+      "VMT_STATE_DIR=$STATE_DIR" "VMT_BACKUP_DIR=$BACKUP_DIR" "VMT_LOCK_DIR=$LOCK_DIR" "VMT_LOG_FILE=$LOG_FILE" /bin/bash -p \
+      "$VMT_BASE_DIR/vps-tool.sh" rollback-expired "$id"; then
+    transaction_note "network_rollback=failed"
+    die "无法创建定时回滚，已停止变更"; return
+  fi
+  printf '5 分钟后自动回滚。请在新 SSH 会话中验证连接，再运行 sudo nb confirm-network %s\n' "$id"
+}
+
+network_rollback_confirm() {
+  local id="$1" file
+  [[ "$id" =~ ^[0-9]{8}-[0-9]{6}-[0-9]+-[0-9]+$ ]] || { die "无效的事务 ID"; return; }
+  if plan_only; then return 0; fi
+  file="$STATE_DIR/transactions/$id"
+  operation_lock_acquire confirm-network || return
+  if [ ! -f "$file" ] ||
+     [ "$(sed -n 's/^final_status=//p' "$file" | tail -n1)" != success ] ||
+     [ "$(sed -n 's/^network_rollback=//p' "$file" | tail -n1)" != armed ]; then
+    operation_lock_release; die "没有可确认的网络变更"; return
+  fi
+  if ! printf 'network_rollback=confirmed\n' >>"$file"; then operation_lock_release; return 1; fi
+  systemctl stop "vps-toolkit-rollback-$id.timer" 2>/dev/null || true
+  operation_lock_release
+  ok "已保留网络变更：$id"
+}
+
 transaction_finish() {
   local status="${1:-success}" file="$STATE_DIR/transactions/${VMT_TRANSACTION_ID:-none}"
   [ -f "$file" ] || return 0
