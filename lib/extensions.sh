@@ -55,15 +55,16 @@ external_fetch_id() {
 }
 
 extension_install_preflight() {
-  local os="${OS_PRETTY:-未知系统}" listeners
+  local transport="$1" filter="$2" description="$3" listeners
+  local os="${OS_PRETTY:-未知系统}"
   printf '当前系统：%s｜架构：%s\n' "$os" "$(uname -m)"
-  if ! command -v ss >/dev/null || ! listeners="$(ss -H -lntp '( sport = :80 or sport = :443 )')"; then
-    warn "无法读取 TCP 80/443 的监听状态"
+  if ! command -v ss >/dev/null || ! listeners="$(ss -H "-ln${transport}p" "$filter")"; then
+    warn "无法读取 $description 的监听状态"
   elif [ -n "$listeners" ]; then
-    warn "以下服务正在使用 TCP 80/443，请结合安装模式检查端口冲突："
+    warn "以下服务正在使用 $description，请结合安装模式检查端口冲突："
     printf '%s\n' "$listeners"
   else
-    printf '未发现 TCP 80/443 监听。\n'
+    printf '未发现 %s 监听。\n' "$description"
   fi
 }
 
@@ -77,7 +78,7 @@ https_assistant_launch() {
 
   version="$(source_manifest_lookup https-assistant | cut -f3)"
   [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { die "HTTPS 反向代理助手来源版本无效"; return; }
-  extension_install_preflight
+  extension_install_preflight t '( sport = :80 or sport = :443 )' 'TCP 80/443（HTTP-01 和 HTTPS）'
   case "${OS_ID:-}" in
     debian|ubuntu) ;;
     *) die "HTTPS 反向代理助手的一键安装支持 Debian 和 Ubuntu"; return ;;
@@ -88,13 +89,12 @@ https_assistant_launch() {
   if plan_only; then printf '[DRY-RUN] 安装 HTTPS 反向代理助手 %s\n' "$version"; return 0; fi
   require_root || return
   installer="$(external_fetch_id https-assistant)" || return
-  run bash "$installer" --repo nbbk/https-deploy-assistant --version "${version#v}" install || return
+  bash "$installer" --repo nbbk/https-deploy-assistant --version "${version#v}" install || return
   ok "安装完成，下次可从此菜单进入，或运行 https"
 }
 
 node_extension_install() {
-  local id="$1" label="$2" changes="$3" installer row url
-  extension_install_preflight
+  local id="$1" label="$2" changes="$3" mode="$4" installer row url
   risk_preview "安装${label}" "$changes" "安装选项与后续维护由上游脚本管理" || return 0
   if plan_only; then printf '[DRY-RUN] 安装%s\n' "$label"; return 0; fi
   require_root || return
@@ -103,18 +103,70 @@ node_extension_install() {
   if [ "$id" = relay-node ]; then
     row="$(source_manifest_lookup "$id")"
     url="$(cut -f2 <<<"$row")"
-    REPO_RAW="${url%/panel-install.sh}" bash -s <"$installer"
+    REPO_RAW="${url%/panel-install.sh}" PANEL_MODE="$mode" bash -s <"$installer"
   else
-    bash -s <"$installer"
+    CORE="$mode" bash -s <"$installer"
   fi
 }
 
 relay_panel_install() {
-  node_extension_install relay-node "中转面板与管理面板" "安装面板服务，安装器会询问部署完整中转面板还是仅部署集中管理面板"
+  local mode label
+  read -r -p "1. 完整中转面板  2. 仅集中管理  0. 返回 [1] " mode || return 0
+  case "${mode:-1}" in
+    0) return 0;;
+    1|'') mode=1; label="完整中转面板";;
+    2) label="集中管理面板";;
+    *) die "无效的面板模式"; return;;
+  esac
+  extension_install_preflight t 'sport = :11111' 'TCP 11111（默认面板端口）'
+  if [ "$mode" = 1 ]; then
+    extension_install_preflight t '( sport = :80 or sport = :443 )' 'TCP 80/443（常用转发端口，按落地配置）'
+  fi
+  node_extension_install relay-node "$label" "安装上游面板服务" "$mode"
 }
 
 landing_node_install() {
-  node_extension_install landing-node "落地节点" "在落地服务器安装 Xray 或 sing-box，并按交互选择配置服务"
+  local mode
+  read -r -p "1. Xray  2. sing-box  0. 返回 [1] " mode || return 0
+  case "${mode:-1}" in
+    0) return 0;;
+    1) mode=xray;;
+    2) mode=sing-box;;
+    *) die "无效的节点核心"; return;;
+  esac
+  extension_install_preflight t '( sport = :80 or sport = :443 )' 'TCP 80/443（启用 HTTP-01 和 TLS 时的常用端口）'
+  if [ "$mode" = sing-box ]; then
+    extension_install_preflight u '( sport = :8443 or sport = :8444 )' 'UDP 8443/8444（Hysteria2/TUIC 默认端口）'
+  fi
+  node_extension_install landing-node "落地节点 $mode" "由安装器交互配置域名、证书和端口" "$mode"
+}
+
+extension_deploy_status() {
+  local unit state containers pid listeners
+  listeners="$(ss -H -lntup 2>/dev/null || true)"
+  printf 'HTTPS 助手命令：'
+  if command -v https >/dev/null; then printf '已安装\n'; else printf '未找到\n'; fi
+  for unit in https-assistant.service https-assistant-caddy.service relay-panel.service; do
+    printf '\n%s\n' "$unit"
+    if command -v systemctl >/dev/null &&
+       state="$(systemctl show "$unit" --property=LoadState,ActiveState,SubState,Result,ExecMainCode,ExecMainStatus,MainPID 2>/dev/null)" &&
+       [ -n "$state" ]; then
+      printf '%s\n' "$state"
+      pid="$(sed -n 's/^MainPID=//p' <<<"$state")"
+      if [[ "$pid" =~ ^[1-9][0-9]*$ ]]; then
+        awk -v pid="$pid" '$0 ~ ("pid=" pid "[,)]") {print $1, $5}' <<<"$listeners"
+      fi
+    else
+      warn "无法读取 systemd 服务状态"
+    fi
+  done
+  printf '\n落地节点容器\n'
+  if command -v docker >/dev/null &&
+     containers="$(docker ps -a --format '{{.Names}}|{{.State}}|{{.Ports}}' 2>/dev/null)"; then
+    awk -F '|' '$1 ~ /^(tiktok-xray|singbox-node)(-[0-9]+)?$/ {print; found=1} END{if (!found) print "未找到受支持的落地节点容器"}' <<<"$containers"
+  else
+    warn "无法读取 Docker 容器状态"
+  fi
 }
 
 extensions_menu() {
@@ -127,6 +179,7 @@ extensions_menu() {
 7. 启用扩展             8. 禁用扩展
 9. HTTPS 反向代理助手
 10. 中转面板与管理面板  11. 安装落地节点
+12. 部署状态与诊断
 0. 返回
 EOF
     local c id; read -r -p "请选择: " c
@@ -138,6 +191,7 @@ EOF
       8) extension_list; read -r -p "扩展 ID: " id; extension_set "$id" disabled;;
       9) extension_launch https-assistant;;
       10) extension_launch relay-node;; 11) extension_launch landing-node;;
+      12) extension_deploy_status;;
       0) break;; *) warn "无效选择";;
     esac
     submenu_pause

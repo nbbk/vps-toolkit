@@ -40,3 +40,34 @@ jobs:
             printf '%s (%s) %s\n' "$id" "$ref" "$actual"
           done < config/sources.tsv
           [[ "$failures" == 0 ]]
+      - name: Check required deployment dependencies
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          failures=0
+          https_ref="$(awk -F '\t' '$1=="https-assistant"{print $3}' config/sources.tsv)"
+          relay_ref="$(awk -F '\t' '$1=="relay-node"{print $3}' config/sources.tsv)"
+          if assets="$(gh api "repos/nbbk/https-deploy-assistant/releases/tags/$https_ref" --jq '.assets[] | select(.state=="uploaded" and .size>0) | .name')"; then
+            for asset in SHA256SUMS "https-deploy-assistant-${https_ref#v}-linux-amd64.tar.gz" "https-deploy-assistant-${https_ref#v}-linux-arm64.tar.gz"; do
+              if ! grep -Fxq "$asset" <<<"$assets"; then
+                echo "::error::https-assistant: missing $asset"
+                failures=$((failures + 1))
+              fi
+            done
+          else
+            echo "::error::https-assistant: release metadata unavailable"
+            failures=$((failures + 1))
+          fi
+          if ! gh api "repos/nbbk/relay-node/git/trees/$relay_ref" --jq '.tree[] | select(.path=="panel" and .type=="tree") | .path' | grep -Fxq panel; then
+            echo "::error::relay-node: panel source directory unavailable"
+            failures=$((failures + 1))
+          fi
+          for image in ghcr.io/xtls/xray-core:latest ghcr.io/sagernet/sing-box:latest docker.io/library/caddy:2; do
+            if ! timeout 30 docker buildx imagetools inspect "$image" >/dev/null; then
+              echo "::error::landing-node: image manifest unavailable: $image"
+              failures=$((failures + 1))
+            fi
+          done
+          [[ "$failures" == 0 ]]

@@ -100,4 +100,21 @@ used_sources="$(
 registered_sources="$(awk -F '\t' '!/^#/ && NF {print $1}' "$SOURCE_MANIFEST" | sort -u)"
 [ "$used_sources" = "$registered_sources" ] || { echo 'source registry/caller mismatch' >&2; diff <(echo "$used_sources") <(echo "$registered_sources"); exit 1; }
 
+(
+  extension_install_preflight() { printf 'transport:%s %s\n' "$1" "$2"; }
+  node_extension_install() { printf 'mode:%s %s\n' "$1" "$4"; }
+  output="$(relay_panel_install <<<2)"
+  [[ "$output" == *'mode:relay-node 2'* && "$output" == *':11111'* && "$output" != *':443'* ]]
+  output="$(landing_node_install <<<1)"
+  [[ "$output" == *'mode:landing-node xray'* && "$output" != *'transport:u'* ]]
+  output="$(landing_node_install <<<2)"
+  [[ "$output" == *'mode:landing-node sing-box'* && "$output" == *'transport:u'* ]]
+  ss() { printf '%s\n' 'tcp LISTEN 0 128 127.0.0.1:9080 0.0.0.0:* users:(("assistant",pid=54,fd=3))'; }
+  systemctl() { printf 'MainPID=54\nResult=exit-code\nExecMainStatus=1\n'; }
+  docker() { printf '%s\n' 'singbox-node-2|running|0.0.0.0:8443->8443/udp' 'unrelated|running|private'; }
+  output="$(extension_deploy_status)"
+  [[ "$output" == *'127.0.0.1:9080'* && "$output" == *'ExecMainStatus=1'* &&
+     "$output" == *'singbox-node-2'* && "$output" != *'unrelated'* ]]
+)
+
 echo "menu-contract: PASS"
