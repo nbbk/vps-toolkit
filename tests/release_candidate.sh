@@ -27,7 +27,7 @@ export PATH="$shim:$PATH" VMT_ASSUME_YES=1 VMT_NO_LAUNCH=1
 nb update stable
 [[ "$(nb version)" == "${RELEASE_TAG#v}" ]]
 for id in https-assistant relay-node landing-node; do
-  grep -q "^$id[[:space:]]" /opt/vps-toolkit/config/extensions.tsv
+  grep -q "^${id}[[:space:]]" /opt/vps-toolkit/config/extensions.tsv
 done
 nb update rollback
 [[ "$(nb version)" == "${PREVIOUS_TAG#v}" ]]
