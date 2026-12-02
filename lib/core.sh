@@ -95,12 +95,12 @@ transaction_finish() {
   operation_lock_release
 }
 operation_lock_acquire() {
-  local category="$1" lock_file owner_file owner_pid fallback_dir
+  local category="$1" wait_seconds="${2:-0}" lock_file owner_file owner_pid fallback_dir
   mkdir -p "$LOCK_DIR" || { die "无法创建操作锁目录：$LOCK_DIR"; return 1; }
   lock_file="$LOCK_DIR/vps-toolkit.lock"; owner_file="$lock_file.owner"
   if command -v flock >/dev/null 2>&1; then
     exec {VMT_LOCK_FD}>"$lock_file"
-    if ! flock -n "$VMT_LOCK_FD"; then
+    if ! flock -w "$wait_seconds" "$VMT_LOCK_FD"; then
       die "另一项修改正在执行：$(cat "$owner_file" 2>/dev/null || echo unknown)"; exec {VMT_LOCK_FD}>&-; unset VMT_LOCK_FD; return 1
     fi
   else

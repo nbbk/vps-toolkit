@@ -180,7 +180,11 @@ transaction_undo() {
     risk_preview "撤销事务" "恢复事务 $id 的全部配置备份" "撤销前仍会保留当前配置备份" || return 0
   fi
   if plan_only; then printf '[DRY-RUN] 将按相反顺序恢复事务 %s。\n' "$id"; return 0; fi
-  operation_lock_acquire undo || return
+  if [ "$mode" = expired ]; then
+    operation_lock_acquire undo 30 || return
+  else
+    operation_lock_acquire undo || return
+  fi
   status="$(sed -n 's/^final_status=//p' "$file" | tail -n1)"
   if [ "$mode" = expired ]; then
     case "$status" in
