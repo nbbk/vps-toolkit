@@ -37,6 +37,21 @@ before_order="$(wc -l <"$VMT_STATE_DIR/transaction-order")"
 firewall_apply open 54323 tcp >/dev/null
 [ "$(wc -l <"$VMT_STATE_DIR/transaction-order")" = "$before_order" ]
 grep -Fxq '54323/tcp' "$MOCK_UFW_STATE"
+(
+  network_rollback_arm() { transaction_note 'network_rollback=armed'; }
+  systemctl() { :; }
+  firewall_apply close 54323 tcp >/dev/null
+  id="$(tail -n1 "$VMT_STATE_DIR/transaction-order")"
+  if grep -Fxq '54323/tcp' "$MOCK_UFW_STATE"; then exit 1; fi
+  cli_dispatch rollback-expired "$id" >/dev/null
+  grep -Fxq '54323/tcp' "$MOCK_UFW_STATE"
+
+  firewall_apply close 54323 tcp >/dev/null
+  id="$(tail -n1 "$VMT_STATE_DIR/transaction-order")"
+  cli_dispatch confirm-network "$id" >/dev/null
+  cli_dispatch rollback-expired "$id" >/dev/null
+  if grep -Fxq '54323/tcp' "$MOCK_UFW_STATE"; then exit 1; fi
+)
 PATH="$old_path"
 
 extension_set tests disabled >/dev/null; if extension_enabled tests; then exit 1; fi
