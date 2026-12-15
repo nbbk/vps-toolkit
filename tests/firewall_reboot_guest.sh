@@ -96,6 +96,31 @@ PY
 
 check_rules() {
   local rules marker
+  if [[ "$backend" == firewalld ]]; then
+    # The D-Bus name can appear before firewalld has finished loading zones.
+    # Check both views before the first packet, including after each reboot.
+    for _ in {1..30}; do
+      if firewall-cmd --state 2>/dev/null; then break; fi
+      sleep 1
+    done
+    firewall-cmd --state
+    local layer proto expected
+    local -a cmd
+    for layer in runtime permanent; do
+      cmd=(firewall-cmd)
+      if [[ "$layer" == permanent ]]; then cmd+=(--permanent); fi
+      rules="$("${cmd[@]}" --list-rich-rules)"
+      printf '%s rules: %s\n' "$layer" "$rules"
+      for proto in tcp udp; do
+        expected="port port=\"1-65535\" protocol=\"$proto\" accept"
+        if [[ "$1" == open ]]; then
+          [[ "$rules" == *"$expected"* ]]
+        else
+          [[ "$rules" != *"$expected"* ]]
+        fi
+      done
+    done
+  fi
   if [[ "$backend" == nftables ]]; then
     rules="$(nft list ruleset)"
     for marker in fixture-drop fixture-forward fixture-other fixture-nat; do
