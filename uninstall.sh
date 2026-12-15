@@ -19,6 +19,10 @@ done
 if [ -d "$DEST" ] && [ "$DEST" != / ] && [ "$DEST" != /opt ]; then rm -rf -- "$DEST"; fi
 
 printf '程序文件已卸载。\n'
+if [ -f "$STATE_DIR/firewall-open-all.state" ]; then
+  printf '已保留防火墙开机设置和恢复数据。重新安装后可用 sudo nb firewall restore-all 撤销。\n'
+  exit 0
+fi
 read -r -p "是否同时删除备份、外部下载和操作日志？[y/N]: " purge
 if [[ "$purge" =~ ^[Yy]$ ]]; then
   if [ -d "$STATE_DIR" ] && [ "$STATE_DIR" != / ] && [ "$STATE_DIR" != /var ]; then rm -rf -- "$STATE_DIR"; fi

@@ -3,6 +3,13 @@
 set -euo pipefail
 export LC_ALL=C
 case "$1" in apply|remove) ;; *) exit 2 ;; esac
+if [ "$1" = apply ] && [ "${2:-}" = boot ]; then
+  if firewall-cmd --state >/dev/null 2>&1 ||
+     LC_ALL=C LANGUAGE=C ufw status 2>/dev/null | grep -q '^Status: active'; then
+    echo 'A firewall manager has taken over. Skipping native nftables rules.' >&2
+    exit 1
+  fi
+fi
 
 # Accept in every input filter base chain: a later base chain can still drop
 # traffic accepted in an earlier one. Keep NAT, forward and output untouched.

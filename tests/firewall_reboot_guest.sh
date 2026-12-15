@@ -4,7 +4,8 @@ set -Eeuo pipefail
 # This test replaces firewall configuration and reboots its disposable QEMU guest.
 [[ "$(< /sys/class/dmi/id/product_serial)" == vmt-firewall-reboot ]] || { echo "Missing guest marker"; exit 2; }
 cd /opt/vmt-ci
-exec >/dev/ttyS0 2>&1
+exec >/dev/console 2>&1
+set -x
 backend="${1:?}"
 case "$backend" in nftables|ufw|firewalld) ;; *) exit 2;; esac
 export VMT_ASSUME_YES=1 DEBIAN_FRONTEND=noninteractive
@@ -12,7 +13,7 @@ trap 'echo "VMT FAILED $backend line $LINENO"; nft list ruleset || true; systemc
 
 setup() {
   apt-get -qq -o Acquire::Retries=2 -o Acquire::ForceIPv4=true update
-  apt-get -qq -o Acquire::Retries=2 -o Acquire::ForceIPv4=true install -y --no-install-recommends "$backend" iproute2
+  apt-get -qq -o Dpkg::Use-Pty=0 -o Acquire::Retries=2 -o Acquire::ForceIPv4=true install -y --no-install-recommends "$backend" iproute2
   case "$backend" in
     nftables)
       cat >/etc/nftables.conf <<'EOF'
@@ -43,6 +44,8 @@ EOF
       ;;
     ufw)
       ufw default deny incoming
+      ufw deny 47031/tcp
+      ufw deny 47031/udp
       ufw --force enable
       ;;
     firewalld)

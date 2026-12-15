@@ -36,6 +36,25 @@ grep -Fxq 'default reject incoming' "$work/ufw.log"
 grep -Fxq -- '--force disable' "$work/ufw.log"
 [ ! -e "$record" ]
 
+(
+  printf 'backend=ufw\nprior_incoming=deny\nprior_active=active\nufw_prepend=1\n' >"$record"
+  ufw() {
+    case "$*" in
+      'status numbered')
+        echo 'Status: active'
+        echo '[ 2] 22/tcp ALLOW IN Anywhere # SSH'
+        if [ ! -e "$work/deleted" ]; then
+          echo '[ 1] 1:65535/tcp ALLOW IN Anywhere # vps-toolkit-open-all'
+          echo '[10] 1:65535/udp (v6) ALLOW IN Anywhere (v6) # vps-toolkit-open-all'
+        fi ;;
+      '--force delete '*)
+        echo "$3" >>"$work/deleted" ;;
+    esac
+  }
+  firewall_restore_default
+  [ "$(cat "$work/deleted")" = $'10\n1' ]
+)
+
 # Simulate distinct runtime/permanent zones, preexisting rules and undo retries.
 backend=firewalld
 firewall-cmd() {

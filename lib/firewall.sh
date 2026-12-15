@@ -185,7 +185,7 @@ open_all_disable() {
 }
 
 open_all_ufw() {
-  local status active policy
+  local status active policy proto
   status="$(LC_ALL=C LANGUAGE=C ufw status verbose)" || return 1
   if [ ! -f "$state_file" ]; then
     case "$status" in
@@ -205,17 +205,42 @@ prior_active=$active" || return 1
   # Also repair ENABLED=no when runtime rules are already active.
   run ufw --force enable || return 1
   status="$(LC_ALL=C LANGUAGE=C ufw status verbose)" || return 1
+  # Explicit deny rules precede the default policy. Only prepend when needed,
+  # and never replace an existing all-ports rule or its user-supplied comment.
+  if grep -Eq '[[:space:]](DENY|REJECT|LIMIT)[[:space:]]+IN[[:space:]]' <<<"$status"; then
+    for proto in tcp udp; do
+      if grep -Eq "^1:65535/$proto[[:space:]].*ALLOW IN" <<<"$status"; then continue; fi
+      if ! grep -Fxq 'ufw_prepend=1' "$state_file"; then
+        printf 'ufw_prepend=1\n' >>"$state_file" || return 1
+      fi
+      run ufw prepend allow in proto "$proto" to any port 1:65535 comment vps-toolkit-open-all || return 1
+    done
+  fi
   [[ "$status" == 'Status: active'* && "$status" == *'allow (incoming)'* ]] &&
     [ "$(ufw_inactive_incoming_policy /etc/default/ufw)" = allow ] &&
     grep -Eiq '^ENABLED=yes[[:space:]]*$' /etc/ufw/ufw.conf
 }
 
 restore_all_ufw() {
-  local policy active
+  local policy active numbered index
   policy="$(sed -n 's/^prior_incoming=//p' "$state_file")"
   active="$(sed -n 's/^prior_active=//p' "$state_file")"
   [[ "$policy" =~ ^(allow|deny|reject)$ && "$active" =~ ^(active|inactive)$ ]] ||
     { die "UFW 恢复记录无效"; return; }
+  if grep -Fxq 'ufw_prepend=1' "$state_file"; then
+    numbered="$(LC_ALL=C LANGUAGE=C ufw status numbered)" || return 1
+    if [[ "$numbered" == 'Status: inactive'* ]]; then
+      die "UFW 当前停用，无法核对带标记的规则，请先恢复 UFW 再重试"; return
+    fi
+    while read -r index; do
+      run ufw --force delete "$index" || return 1
+    done < <(sed -nE 's/^\[[[:space:]]*([0-9]+)\][[:space:]]+1:65535\/(tcp|udp)[[:space:]].*# vps-toolkit-open-all[[:space:]]*$/\1/p' <<<"$numbered" | sort -rn)
+    numbered="$(LC_ALL=C LANGUAGE=C ufw status numbered)" || return 1
+    if grep -q '# vps-toolkit-open-all[[:space:]]*$' <<<"$numbered"; then
+      die "仍有 UFW 放行规则未撤销，请检查 ufw status numbered"; return
+    fi
+    sed -i '/^ufw_prepend=1$/d' "$state_file" || return 1
+  fi
   # If UFW was off, disable it before restoring a possibly restrictive policy.
   if [ "$active" = inactive ]; then run ufw --force disable || return 1; fi
   run ufw default "$policy" incoming || return 1
@@ -320,18 +345,18 @@ nft_open_all_boot() {
     cat >"$pending" <<'EOF'
 [Unit]
 Description=VPS Toolkit persistent TCP/UDP input rules
-After=nftables.service netfilter-persistent.service iptables.service ip6tables.service network.target
+After=nftables.service netfilter-persistent.service iptables.service ip6tables.service network.target ufw.service firewalld.service
 [Service]
 Type=oneshot
-ExecStart=/bin/bash /etc/vps-toolkit-open-all.sh apply
+ExecStart=/bin/bash /etc/vps-toolkit-open-all.sh apply boot
 [Install]
 WantedBy=multi-user.target
 EOF
   else
     cat >"$pending" <<'EOF'
 #!/sbin/openrc-run
-depend() { after nftables iptables ip6tables; }
-start() { /bin/bash /etc/vps-toolkit-open-all.sh apply; }
+depend() { after nftables iptables ip6tables ufw firewalld; }
+start() { /bin/bash /etc/vps-toolkit-open-all.sh apply boot; }
 EOF
   fi && mv -f -- "$pending" "$target" || { rm -f -- "$pending"; return 1; }
   if [ "$init" = systemd ]; then
@@ -360,6 +385,7 @@ restore_all_nft() {
   if grep -Fxq 'boot_helper=1' "$state_file"; then
     nft_open_all_boot remove || return 1
     run bash "$VMT_BASE_DIR/lib/nft_open_all.sh" remove || return 1
+    [ "$fw" = nft ] || return 0
   fi
   if ! grep -Fxq 'tagged=1' "$state_file"; then
     # Legacy versions flushed everything. Do not duplicate rules already
@@ -382,6 +408,12 @@ firewall_all_change() {
   fw="$(open_all_backend)"
   if [ -e "$state_file" ]; then
     recorded="$(sed -n 's/^backend=//p' "$state_file")" || return 1
+    if [ "$action" = restore ] && [ "$recorded" = nft ] && [ "$fw" != nft ] &&
+       grep -Fxq 'boot_helper=1' "$state_file"; then
+      # The administrator switched managers. Only undo our tagged nft rules.
+      restore_all_nft && rm -f -- "$state_file"
+      return
+    fi
     if [ "$fw" != "$recorded" ]; then
       die "当前防火墙 $fw 与恢复记录 $recorded 不一致，请先检查后端"; return
     fi
@@ -391,7 +423,16 @@ firewall_all_change() {
   if [ "$action" = open ]; then
     case "$init" in systemd|openrc) ;; *) die "无法识别开机服务管理器，无法保证重启后生效"; return ;; esac
     if [ "$fw" = none ]; then ensure_firewall || return 1; fw="$FIREWALL_BACKEND"; fi
-    if [ -f "$state_file" ]; then sed -i '/^persistent=/d' "$state_file" || return 1; fi
+    if [ -f "$state_file" ]; then
+      case "$fw" in
+        ufw)
+          grep -Eq '^prior_incoming=(allow|deny|reject)$' "$state_file" &&
+            grep -Eq '^prior_active=(active|inactive)$' "$state_file" || { die "原 UFW 恢复记录不完整"; return; } ;;
+        nft)
+          grep -q '^backup=.' "$state_file" || { die "原 nftables 恢复记录不完整"; return; } ;;
+      esac
+      sed -i '/^persistent=/d' "$state_file" || return 1
+    fi
   fi
   case "$action:$fw" in
     open:ufw) open_all_ufw ;;
