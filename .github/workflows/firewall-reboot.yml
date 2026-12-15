@@ -1,0 +1,60 @@
+name: Firewall reboot
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - lib/firewall*.sh
+      - lib/nft_open_all.sh
+      - tests/firewall_reboot*.sh
+      - .github/workflows/firewall-reboot.yml
+
+permissions:
+  contents: read
+
+jobs:
+  reboot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [nftables, ufw, firewalld]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Prepare QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils genisoimage acl
+          if [[ -c /dev/kvm ]]; then sudo setfacl -m "u:$(id -u):rw" /dev/kvm; fi
+      - name: Boot an isolated Debian guest and check both reboots
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          tar -czf "$work/toolkit.tgz" vps-tool.sh lib config tests/firewall_reboot_guest.sh
+          cd "$work"
+          base=https://cloud.debian.org/images/cloud/bookworm/latest
+          image=debian-12-generic-amd64.qcow2
+          curl --retry 3 -fsSLO "$base/SHA512SUMS"
+          curl --retry 3 -fsSLO "$base/$image"
+          awk -v img="$image" '$2 == img' SHA512SUMS | sha512sum -c -
+          qemu-img resize "$image" +3G
+          cat >user-data <<'EOF'
+          #!/bin/bash
+          set -euo pipefail
+          mkdir /opt/vmt-ci
+          base64 -d <<'PAYLOAD' | tar -xzC /opt/vmt-ci
+          EOF
+          base64 toolkit.tgz >>user-data
+          echo PAYLOAD >>user-data
+          echo "exec bash /opt/vmt-ci/tests/firewall_reboot_guest.sh $BACKEND setup" >>user-data
+          echo 'instance-id: vmt-reboot' >meta-data
+          cloud-localds seed.img user-data meta-data
+          timeout 15m qemu-system-x86_64 -machine accel=kvm:tcg -m 1536 -smp 2 \
+            -smbios type=1,serial=vmt-firewall-reboot -display none -serial stdio -monitor none \
+            -nic user,model=virtio-net-pci -drive file="$image",format=qcow2,if=virtio \
+            -drive file=seed.img,format=raw,if=virtio,readonly=on | tee serial.log
+          grep -Fq "VMT REBOOT PASS $BACKEND" serial.log
