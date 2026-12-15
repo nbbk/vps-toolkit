@@ -209,7 +209,7 @@ prior_active=$active" || return 1
   # and never replace an existing all-ports rule or its user-supplied comment.
   if grep -Eq '[[:space:]](DENY|REJECT|LIMIT)[[:space:]]+IN[[:space:]]' <<<"$status"; then
     for proto in tcp udp; do
-      if grep -Eq "^1:65535/$proto[[:space:]].*ALLOW IN" <<<"$status"; then continue; fi
+      if grep -Eq "^1:65535/${proto}[[:space:]].*ALLOW IN" <<<"$status"; then continue; fi
       if ! grep -Fxq 'ufw_prepend=1' "$state_file"; then
         printf 'ufw_prepend=1\n' >>"$state_file" || return 1
       fi

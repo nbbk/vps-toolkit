@@ -5,7 +5,6 @@ set -Eeuo pipefail
 [[ "$(< /sys/class/dmi/id/product_serial)" == vmt-firewall-reboot ]] || { echo "Missing guest marker"; exit 2; }
 cd /opt/vmt-ci
 exec >/dev/console 2>&1
-set -x
 backend="${1:?}"
 case "$backend" in nftables|ufw|firewalld) ;; *) exit 2;; esac
 export VMT_ASSUME_YES=1 DEBIAN_FRONTEND=noninteractive

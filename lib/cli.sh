@@ -9,7 +9,7 @@ cli_usage() {
   security                     安全体检（只读）
   report [路径]                生成诊断报告
   firewall status|open|close|open-all|restore-all  防火墙操作
-  firewall open-all            持久开放全部端口，重启后生效
+  firewall open-all            立即开放全部端口，重启后仍生效
   firewall restore-all         撤销本次开放及其开机设置
   ssh status|port <端口>       SSH 状态或修改端口
   confirm-network <事务ID>    验证 SSH 后保留网络变更
