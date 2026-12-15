@@ -38,14 +38,16 @@ jobs:
           cd "$work"
           base=https://cloud.debian.org/images/cloud/bookworm/latest
           image=debian-12-generic-amd64.qcow2
-          curl --retry 3 -fsSLO "$base/SHA512SUMS"
-          curl --retry 3 -fsSLO "$base/$image"
+          curl --retry 2 --connect-timeout 15 --max-time 60 -fsSLO "$base/SHA512SUMS"
+          curl --retry 2 --connect-timeout 15 --max-time 180 -fsSLO "$base/$image"
           awk -v img="$image" '$2 == img' SHA512SUMS | sha512sum -c -
           qemu-img resize "$image" +3G
           cat >user-data <<'EOF'
           #!/bin/bash
           set -euo pipefail
-          mkdir /opt/vmt-ci
+          exec >/dev/ttyS0 2>&1
+          trap 'echo "guest setup failed"; systemctl --no-block poweroff' ERR
+          mkdir -p /opt/vmt-ci
           base64 -d <<'PAYLOAD' | tar -xzC /opt/vmt-ci
           EOF
           base64 toolkit.tgz >>user-data
@@ -53,7 +55,7 @@ jobs:
           echo "exec bash /opt/vmt-ci/tests/firewall_reboot_guest.sh $BACKEND setup" >>user-data
           echo 'instance-id: vmt-reboot' >meta-data
           cloud-localds seed.img user-data meta-data
-          timeout 15m qemu-system-x86_64 -machine accel=kvm:tcg -m 1536 -smp 2 \
+          timeout 9m qemu-system-x86_64 -machine accel=kvm:tcg -m 1536 -smp 2 \
             -smbios type=1,serial=vmt-firewall-reboot -display none -serial stdio -monitor none \
             -nic user,model=virtio-net-pci -drive file="$image",format=qcow2,if=virtio \
             -drive file=seed.img,format=raw,if=virtio,readonly=on | tee serial.log

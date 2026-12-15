@@ -89,7 +89,7 @@ firewall_apply() {
 firewall_open_ui() { local p proto; read -r -p "端口或范围（如 443 / 8000:8100）: " p; read -r -p "协议 tcp/udp [tcp]: " proto; firewall_apply open "$p" "${proto:-tcp}"; }
 firewall_close_ui() { local p proto; read -r -p "端口或范围: " p; read -r -p "协议 tcp/udp [tcp]: " proto; firewall_apply close "$p" "${proto:-tcp}"; }
 firewall_status() {
-  local fw; fw="$(firewall_backend)"; say "防火墙后端: $fw"
+  local fw; fw="$(open_all_backend)"; say "防火墙后端: $fw"
   if [ -f "$STATE_DIR/firewall-open-all.state" ]; then
     if grep -Fxq 'persistent=1' "$STATE_DIR/firewall-open-all.state"; then
       say "全部端口：已配置重启后放行（菜单 20 撤销）"
@@ -137,7 +137,8 @@ open_all_backend() {
   fw="$(firewall_backend)"
   # A disabled frontend can coexist with a boot-loaded native ruleset.
   if [ "$fw" != nft ] && command -v nft >/dev/null &&
-     systemctl is-active --quiet nftables.service 2>/dev/null; then
+     { systemctl is-active --quiet nftables.service 2>/dev/null ||
+       rc-service nftables status >/dev/null 2>&1; }; then
     case "$fw" in
       ufw) if LC_ALL=C LANGUAGE=C ufw status 2>/dev/null | grep -q '^Status: inactive'; then fw=nft; fi ;;
       firewalld) if ! firewall-cmd --state >/dev/null 2>&1; then fw=nft; fi ;;
@@ -158,8 +159,7 @@ open_all_enable() {
       esac
       ;;
     openrc)
-      enabled="$(rc-update show)" || return 1
-      if awk -v name="$service" '$1==name && NF>2 {found=1} END{exit !found}' <<<"$enabled"; then return 0; fi
+      if [ -L "/etc/runlevels/boot/$service" ] || [ -L "/etc/runlevels/default/$service" ]; then return 0; fi
       ;;
   esac
   if ! grep -Fxq "enabled_by_tool=$service" "$state_file"; then
@@ -167,7 +167,7 @@ open_all_enable() {
   fi
   case "$init" in
     systemd) run systemctl enable "$service.service" && systemctl is-enabled --quiet "$service.service" ;;
-    openrc) run rc-update add "$service" default ;;
+    openrc) run rc-update add "$service" default && [ -L "/etc/runlevels/default/$service" ] ;;
   esac
 }
 
@@ -175,7 +175,9 @@ open_all_disable() {
   local service="$1"
   grep -Fxq "enabled_by_tool=$service" "$state_file" || return 0
   case "$init" in
-    systemd) run systemctl disable "$service.service" ;;
+    systemd)
+      if [ "$service" = vps-toolkit-open-all ] && [ ! -e /etc/systemd/system/vps-toolkit-open-all.service ]; then return 0; fi
+      run systemctl disable "$service.service" ;;
     openrc)
       if [ -L "/etc/runlevels/default/$service" ]; then run rc-update del "$service" default; fi ;;
     *) die "无法恢复 $service 的开机状态"; return ;;
@@ -331,8 +333,12 @@ EOF
 depend() { after nftables iptables ip6tables; }
 start() { /bin/bash /etc/vps-toolkit-open-all.sh apply; }
 EOF
-  fi && chmod 0755 "$pending" && mv -f -- "$pending" "$target" || { rm -f -- "$pending"; return 1; }
-  if [ "$init" = systemd ]; then run systemctl daemon-reload || return 1; fi
+  fi && mv -f -- "$pending" "$target" || { rm -f -- "$pending"; return 1; }
+  if [ "$init" = systemd ]; then
+    chmod 0644 "$target" && run systemctl daemon-reload || return 1
+  else
+    chmod 0755 "$target" || return 1
+  fi
   open_all_enable "$service"
 }
 

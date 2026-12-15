@@ -87,7 +87,7 @@
 8000:8100/tcp
 ```
 
-优先管理 UFW，其次 firewalld。若系统没有防火墙，会询问并安装发行版默认防火墙。检测到原生 nftables 规则时只读展示，不自动插入规则，避免破坏已有复杂规则。
+单端口操作支持 UFW 和 firewalld。原生 nftables 的全部端口开放与撤销见第十节。
 
 注意：云厂商安全列表、NSG 和安全组位于 VPS 外部，本功能不能修改。机内开放后，仍需在 OCI、AWS、Azure 等控制台同步放行。
 
@@ -376,9 +376,13 @@ Ubuntu 22.10 及更新版本可能由 systemd 的 `ssh.socket` 而不是 `sshd_c
 
 ## 十、开放全部端口
 
-主菜单第 19 项会把机内 UFW 入站默认策略改为允许，为 firewalld 添加 `1-65535/tcp` 和 `1-65535/udp`，或在备份完整 nftables 规则后清空规则集。这会暴露所有正在监听的数据库、缓存、面板和内部 API，强烈建议仅用于另有上游硬件防火墙或临时排障的环境。
+主菜单第 19 项、系统工具第 22 项和 `sudo nb firewall open-all` 使用同一套持久化配置。升级前已经开放的服务器可重新执行一次，首次恢复记录会保留。开放后数据库、缓存、面板和内部 API 可能对外可达。云安全组和独立上游防火墙仍需单独配置。
 
-第 20 项依据 `/var/lib/vps-toolkit/firewall-open-all.state` 恢复执行前状态：UFW 恢复原入站默认策略和启用状态，firewalld 只删除第 19 项新增加的整段规则，nftables 载入该次操作前的完整规则备份。缺少状态记录或防火墙后端已经变化时会拒绝盲目恢复。撤销前仍应确认当前 SSH 端口的放行情况。两项功能都不能修改 OCI/AWS/Azure 的安全组。
+- UFW 将默认入站策略设为允许，确认已启用开机加载。已有的显式拒绝规则仍优先于默认策略。
+- firewalld 在默认区和当前活动区写入 TCP/UDP 1–65535 的独立 rich rule，同时检查运行配置和永久配置。
+- 原生 nftables 通过 systemd 或 OpenRC 的 `vps-toolkit-open-all` 开机服务，在入站过滤链前添加带标记的 TCP/UDP 规则，保留原有转发、NAT、出站规则和工具箱的仅 IPv6 策略。服务使用独立的 `/etc/vps-toolkit-open-all.sh`。
+
+撤销前请确认当前 SSH 端口已单独放行。主菜单第 20 项、系统工具第 23 项或 `sudo nb firewall restore-all` 依据 `/var/lib/vps-toolkit/firewall-open-all.state` 撤销开放和对应的开机设置。请在清除工具箱数据前先撤销。旧版 nftables 完整备份仅在当前规则集为空时自动载入。
 
 ## 十一、系统工具箱
 

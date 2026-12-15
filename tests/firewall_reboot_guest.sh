@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # This test replaces firewall configuration and reboots its disposable QEMU guest.
-[[ "$(< /sys/class/dmi/id/product_serial)" == vmt-firewall-reboot ]] || exit 2
+[[ "$(< /sys/class/dmi/id/product_serial)" == vmt-firewall-reboot ]] || { echo "Missing guest marker"; exit 2; }
 cd /opt/vmt-ci
 exec >/dev/ttyS0 2>&1
 backend="${1:?}"
@@ -11,8 +11,8 @@ export VMT_ASSUME_YES=1 DEBIAN_FRONTEND=noninteractive
 trap 'echo "VMT FAILED $backend line $LINENO"; nft list ruleset || true; systemctl --no-block poweroff' ERR
 
 setup() {
-  apt-get -qq -o Acquire::Retries=3 update
-  apt-get -qq -o Acquire::Retries=3 install -y --no-install-recommends "$backend" iproute2
+  apt-get -qq -o Acquire::Retries=2 -o Acquire::ForceIPv4=true update
+  apt-get -qq -o Acquire::Retries=2 -o Acquire::ForceIPv4=true install -y --no-install-recommends "$backend" iproute2
   case "$backend" in
     nftables)
       cat >/etc/nftables.conf <<'EOF'
@@ -115,7 +115,7 @@ if [[ "$2" == setup ]]; then
   setup
   phase=initial
 else
-  read -r phase previous <phase
+  read -r phase previous <./boot-phase
   [[ "$boot" != "$previous" ]]
 fi
 ip netns add peer
@@ -130,13 +130,13 @@ case "$phase" in
     bash vps-tool.sh firewall open-all
     bash vps-tool.sh firewall open-all
     check_rules open
-    echo "opened $boot" >phase
+    echo "opened $boot" >./boot-phase
     ;;
   opened)
     check_rules open
     bash vps-tool.sh firewall restore-all
     check_rules closed
-    echo "restored $boot" >phase
+    echo "restored $boot" >./boot-phase
     ;;
   restored)
     check_rules closed
